@@ -1,0 +1,17 @@
+build/
+dist/
+lib/
+кэш/
+__pycache__/
+.pytest_cache/
+*.spec
+*.log
+# личные файлы программы
+найдено.json
+отметки.json
+настройки.json
+показать.json
+ссылки.txt
+*.испорчен
+*.new
+окно.tmp
