@@ -11,7 +11,13 @@ def box(tmp_path,monkeypatch):
     for n in ('FOUND','MARKS','SET','TXT','ALIVE','SHOW'): monkeypatch.setattr(m,n,tmp_path/getattr(m,n).name)
 def test_genres():
     assert len({g['key'] for g in m.GENRES})==len(m.GENRES)
-    assert [g['day'] for g in m.GENRES[:-1]]==sorted((g['day'] for g in m.GENRES[:-1]),reverse=True)
+    assert [g['avg'] for g in m.GENRES[:-1]]==sorted((g['avg'] for g in m.GENRES[:-1]),reverse=True)
+def test_menu():
+    """В меню все жанры с цифрами, без старых колонок."""
+    c=m.Console(record=True,width=112,file=open(os.devnull,'w',encoding='utf-8')); c.print(m.home()); x=c.export_text()
+    assert all(g['name'] in x and f"{g['avg']} тыс" in x for g in m.GENRES) and 'Репостов' not in x and m.GENRES[-1]['key']=='calm'
+@pytest.mark.parametrize('k,t',[('food','Пробую уличную еду'),('games','ГТА 5 моды'),('diy','Реставрация ножа'),('blocks','Майнкрафт 100 дней')])
+def test_new_genres(k,t): assert m.judge(I(title=t),G[k],S,None)[0]=='' and m.judge(I(title='Прогноз погоды'),G[k],S,None)[0]=='не по теме'
 @pytest.mark.parametrize('k,why',[({},''),(dict(duration=50),'короткий'),(dict(duration=9000),'слишком длинный'),(dict(view_count=10),'мало просмотров'),(dict(view_count=None),'мало просмотров'),(dict(title='Funny animation story'),'не на русском'),(dict(title='Як я ходив до школи, їжа'),'не на русском'),(dict(title='Выиграл в казино анимация'),'тема опасна для TikTok'),(dict(title='Трейлер анимация история'),'не тот формат'),(dict(duration=None),'прямой эфир'),(dict(title='Украли камеру, анимация'),'')])
 def test_quick(k,why): assert m.quick(E(**k),G['story'],S)==why
 def test_calm_any_lang(): assert m.quick(E(title='Minecraft parkour gameplay',duration=7200),G['calm'],S)==''
@@ -43,7 +49,7 @@ def test_order(monkeypatch):
     monkeypatch.setattr(m,'second',lambda *a:log.append('окно'))
     def scan(g):
         log.append(g['key']); d=m.read(m.FOUND,{}); d['ok'][g['key']]={**m.judge(I(id=g['key']),G['story'],S,None)[1],'run':1}; m.save(d); return 1,{'_всего':1},''
-    monkeypatch.setattr(m,'scan',scan); m.work(m.GENRES[:3])
+    monkeypatch.setattr(m,'scan',scan); m.work([G[k] for k in ('story','scary','funny')])
     assert log==['story','scary','funny','окно']
     a,c=m.urls(); assert sorted(a)==sorted('https://youtu.be/'+k for k in ('story','scary','funny')) and not c
 def test_nothing(monkeypatch):
