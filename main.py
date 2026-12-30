@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 EXE = getattr(sys, "frozen", False)                  # собрано в один exe
 HERE = Path(sys.executable if EXE else __file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
@@ -19,42 +19,56 @@ from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeEl
 from rich.table import Table
 from rich.text import Text
 
-FOUND, MARKS, SET, TXT, ALIVE, SHOW = (HERE / n for n in ("найдено.json", "отметки.json", "настройки.json", "ссылки.txt", "окно.tmp", "показать.json"))
-DEFAULT = {"язык": "ru", "мин_просмотров": 100000, "мин_минут": 2, "макс_минут": 40, "только_свободные": False}
+FOUND, MARKS, SET, TXT, ALIVE, SHOW, RATES = (HERE / n for n in ("найдено.json", "отметки.json", "настройки.json", "ссылки.txt", "окно.tmp", "показать.json", "жанры.json"))
+DEFAULT = {"язык": "ru", "мин_просмотров": 100000, "мин_минут": 2, "макс_минут": 40, "только_свободные": False, "обновлять_цифры": True}
 PER_RUN, CHECK, THREADS = 4, 18, 5     # запросов за раз, роликов на проверку, потоков
 AUTO_HOURS = 6
+WEEK, DAY = 7 * 86400, 86400           # цифры жанров обновляются раз в неделю; не вышло — новая попытка через сутки
+BUILT = datetime(2026, 12, 29).timestamp()             # когда сделан замер, который лежит в коде
 con = Console(highlight=False)
 
-# avg — сколько тысяч просмотров в среднем у одного ролика жанра в мировом TikTok: счётчики хештегов, все просмотры ÷ все ролики.
-# Замер 29.12.2026, 65 хештегов, среднее геометрическое внутри жанра.
+# avg — сколько тысяч просмотров в среднем у одного ролика жанра в мировом TikTok: счётчики хештегов tags (все просмотры ÷ все ролики), среднее геометрическое.
+# Замер 29.12.2026. Свежие цифры раз в неделю кладёт рядом rates.py, см. genres().
 GENRES = [
     dict(key="food", name="Еда и рецепты", avg=55, must=r"\bед[аыуеой]|рецепт|готов|кухн|блюд|мукбанг|mukbang|повар|остр[ыа]|вкус|food|cook",
-         q=["пробую уличную еду", "готовлю на костре в лесу", "самая острая еда в мире", "мукбанг", "проверка рецептов из тиктока", "еда за 100 рублей и за 10000", "уличная еда азии", "приготовил гигантское блюдо"]),
+         q=["пробую уличную еду", "готовлю на костре в лесу", "самая острая еда в мире", "мукбанг", "проверка рецептов из тиктока", "еда за 100 рублей и за 10000", "уличная еда азии", "приготовил гигантское блюдо"],
+         tags=["cooking", "streetfood", "рецепты", "mukbang"]),
     dict(key="crime", name="Расследования и преступления", avg=49, must=r"расслед|ограбл|преступ|мошен|афер|побег|хакер|краж|украл|детектив|дело",
-         q=["ограбление века история", "самый известный хакер история", "великий мошенник история", "побег из тюрьмы реальная история", "расследование громкое дело", "афера века документальный", "анимация преступление история"]),
+         q=["ограбление века история", "самый известный хакер история", "великий мошенник история", "побег из тюрьмы реальная история", "расследование громкое дело", "афера века документальный", "анимация преступление история"],
+         tags=["truecrime", "truecrimestory", "crimestory", "unsolvedmysteries", "расследование"]),
     dict(key="funny", name="Смешная анимация и пародии", avg=47, must=r"аним|мульт|парод|animat",
-         q=["смешная анимация", "анимация прикол", "мультик пародия", "анимация скетч юмор", "анимация жиза", "смешной мультик для взрослых авторский", "анимация типы людей", "анимация если бы"]),
+         q=["смешная анимация", "анимация прикол", "мультик пародия", "анимация скетч юмор", "анимация жиза", "смешной мультик для взрослых авторский", "анимация типы людей", "анимация если бы"],
+         tags=["familyguy", "southpark", "simpsons", "cartoon", "мультик", "funnyanimation"]),
     dict(key="story", name="Рисованные истории из жизни", avg=46, must=r"аним|мульт|рисов|animat",
          q=["анимация история из жизни", "анимация истории про работу", "случай из жизни анимация", "анимация истории школа", "анимация истории детство", "анимация про соседей история",
-            "анимация армия истории", "анимация как я устроился на работу", "анимация лагерь истории", "анимация как меня обманули", "анимация отдых истории", "анимация друзья история"]),
+            "анимация армия истории", "анимация как я устроился на работу", "анимация лагерь истории", "анимация как меня обманули", "анимация отдых истории", "анимация друзья история"],
+         tags=["animatedstories", "storyanimated", "storyanimation", "animatedstory", "анимация", "animacion"]),
     dict(key="diy", name="Самоделки и реставрация", avg=38, must=r"реставр|самодел|своими руками|восстан|сделал|построил|ремонт|из дерева|restor|\bdiy\b|wood",
-         q=["реставрация старой машины", "реставрация ржавого инструмента", "сделал своими руками из дерева", "восстановил старый мотоцикл", "реставрация старинной вещи", "самоделка из металлолома", "восстановил заброшенный дом", "построил дом в лесу своими руками"]),
+         q=["реставрация старой машины", "реставрация ржавого инструмента", "сделал своими руками из дерева", "восстановил старый мотоцикл", "реставрация старинной вещи", "самоделка из металлолома", "восстановил заброшенный дом", "построил дом в лесу своими руками"],
+         tags=["diy", "restoration", "woodworking", "лайфхаки"]),
     dict(key="scary", name="Страшные истории", avg=37, must=r"страш|жутк|ужас|хоррор|крип|мистик|horror|scary",
          q=["страшная история анимация", "страшные истории на реальных событиях анимация", "хоррор анимация история", "жуткие истории анимация", "страшилки мультфильм", "мистическая история анимация",
-            "страшный случай в лесу анимация", "страшные истории ночью анимация"]),
+            "страшный случай в лесу анимация", "страшные истории ночью анимация"],
+         tags=["scarystories", "horrorstories", "creepypasta", "horroranimation", "scarystory", "страшныеистории"]),
     dict(key="talk", name="Подкасты и интервью", avg=37, must=r"подкаст|интервью|выпуск|разговор|podcast|гост",
-         q=["подкаст смешные истории", "интервью бывший заключенный", "подкаст комики истории", "интервью предприниматель как заработал", "подкаст истории из жизни", "интервью хакер"]),
+         q=["подкаст смешные истории", "интервью бывший заключенный", "подкаст комики истории", "интервью предприниматель как заработал", "подкаст истории из жизни", "интервью хакер"],
+         tags=["podcastclips", "podcast", "подкаст", "interview", "интервью"]),
     dict(key="facts", name="Факты, страны, «что если»", avg=37, must=r"факт|стран|что если|что будет|почему|самы|как ",
-         q=["что если анимация", "самые странные страны мира", "интересные факты анимация", "почему нельзя факты", "самая опасная страна в мире", "самые странные законы", "как устроена жизнь в стране", "что будет если анимация"]),
+         q=["что если анимация", "самые странные страны мира", "интересные факты анимация", "почему нельзя факты", "самая опасная страна в мире", "самые странные законы", "как устроена жизнь в стране", "что будет если анимация"],
+         tags=["facts", "countries", "didyouknow", "факты", "geography", "whatif"]),
     dict(key="chall", name="Челленджи и эксперименты", avg=30, must=r"челлендж|эксперимент|выжи|часа|часов|дней|проверил|построил|последний|challenge",
-         q=["24 часа челлендж", "выживание 7 дней эксперимент", "последний кто уйдет челлендж", "эксперимент что будет если", "построил своими руками за 100 дней", "проверил самые странные товары", "выжить неделю на 100 рублей"]),
+         q=["24 часа челлендж", "выживание 7 дней эксперимент", "последний кто уйдет челлендж", "эксперимент что будет если", "построил своими руками за 100 дней", "проверил самые странные товары", "выжить неделю на 100 рублей"],
+         tags=["mrbeast", "challenge", "24hourchallenge", "челлендж", "experiment", "survival"]),
     dict(key="blocks", name="Roblox и Minecraft", avg=26, must=r"roblox|роблокс|minecraft|майнкрафт|brawl|бравл",
-         q=["майнкрафт 100 дней", "роблокс страшная история", "майнкрафт анимация", "роблокс прохождение", "майнкрафт выживание эксперимент", "майнкрафт мультик", "бравл старс приколы", "roblox истории"]),
+         q=["майнкрафт 100 дней", "роблокс страшная история", "майнкрафт анимация", "роблокс прохождение", "майнкрафт выживание эксперимент", "майнкрафт мультик", "бравл старс приколы", "roblox истории"],
+         tags=["roblox", "minecraft", "robloxstory", "minecraftanimation", "brawlstars"]),
     dict(key="games", name="Игры и хорроры", avg=12, must=r"игр|прохожд|хоррор|horror|\bgta|\bгта|gameplay|геймпл|\bбаг",
-         q=["хоррор игра прохождение", "самые страшные игры", "смешные моменты в играх", "гта 5 моды приколы", "инди хоррор полное прохождение", "баги в играх приколы", "страшная игра на ночь", "гта 5 эксперимент"]),
+         q=["хоррор игра прохождение", "самые страшные игры", "смешные моменты в играх", "гта 5 моды приколы", "инди хоррор полное прохождение", "баги в играх приколы", "страшная игра на ночь", "гта 5 эксперимент"],
+         tags=["gaming", "gta5", "horrorgame", "gamingclips"]),
     dict(key="calm", name="Залипалка для нижней половины", avg=29, must=r"satisf|gameplay|parkour|ramp|cutting|sand|slime|asmr|no copyright|free to use|залип|паркур", any_lang=True, long=True,
          q=["gta 5 mega ramp gameplay no copyright", "minecraft parkour gameplay no copyright", "satisfying video no copyright free to use", "soap cutting asmr no talking", "kinetic sand cutting satisfying",
-            "subway surfers gameplay no copyright", "hydraulic press satisfying compilation", "slime mixing satisfying no talking"]),
+            "subway surfers gameplay no copyright", "hydraulic press satisfying compilation", "slime mixing satisfying no talking"],
+         tags=["satisfying", "soapcutting", "minecraftparkour", "subwaysurfers", "slime", "kineticsand", "hydraulicpress", "splitscreen"]),
 ]
 # такие ролики TikTok режет или банит — не берём
 BAN = re.compile(r"казино|casino|1x\s?bet|1хбет|мелбет|melbet|vavada|вавада|ставки на спорт|букмекер|18\+|порно|эротик|секс|суицид|самоубий|изнасил|расчлен|наркоти|войн[аеуы]\b|украин|путин|зеленск|\bСВО\b|мобилизац|теракт", re.I)
@@ -424,25 +438,70 @@ def title(s: str):
     ctypes.windll.kernel32.SetConsoleTitleW(s)
 
 
-def home() -> Group:
-    s, a, top = settings(), alive(), max(g["avg"] for g in GENRES)
+def genres() -> list[dict]:
+    """Жанры с последними цифрами: сильные сверху, залипалка всегда в конце."""
+    r = read(RATES, {}).get("genres", {})
+    return sorted(({**g, "week": None, **r.get(g["key"], {})} for g in GENRES), key=lambda g: (g["key"] == "calm", -g["avg"]))
+
+
+def count_rates(**k) -> subprocess.Popen:
+    """Замер идёт отдельным невидимым процессом: он не мешает и не закрывается вместе с окном."""
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYINSTALLER_RESET_ENVIRONMENT": "1"}    # exe распакует себе свою копию, иначе закрытое окно унесёт её с собой
+    return subprocess.Popen([sys.executable, "rates"] if EXE else [sys.executable, "-W", "ignore", str(HERE / "main.py"), "rates"], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS, env=env, cwd=HERE, **k)
+
+
+def fresh() -> bool:
+    """Цифрам больше недели — обновить их."""
+    r, now = read(RATES, {}), time.time()
+    if not settings()["обновлять_цифры"] or now - r.get("at", BUILT) < WEEK or now - r.get("try", 0) < DAY:
+        return False
+    count_rates(stdout=subprocess.DEVNULL)
+    return True
+
+
+def refresh():
+    """Обновить цифры по кнопке. Считает отдельный процесс, здесь только ход: закрыть окно можно, он доделает."""
+    r, now = read(RATES, {}), time.time()
+    if r.get("try", 0) > r.get("at", 0) and now - r["try"] < 660:
+        return con.input("\n  Проверка уже идёт или только что не удалась. Подожди минут десять. Enter: назад ")
+    p = count_rates(stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    con.print("\n  Проверяю цифры в TikTok, около 6 минут. Ctrl+C: назад в меню, проверка закончится сама.\n")
+    last = ""
+    try:
+        with bar() as b:
+            t = b.add_task("Хештеги", total=sum(len(g["tags"]) for g in GENRES))
+            for last in p.stdout:
+                if "[" in last:
+                    b.advance(t)
+    except KeyboardInterrupt:
+        return
+    p.wait()
+    con.input(f"\n  {'Готово, цифры в меню новые.' if last.startswith('Обновил') else 'TikTok отдал мало данных или не нашёлся браузер Edge. Цифры остались прежними.'} Enter: назад ")
+
+
+def home(gs: list[dict]) -> Group:
+    s, a, r = settings(), alive(), read(RATES, {})
+    week, top = any(g["week"] for g in gs), max(g["avg"] for g in gs)
     t = Table(box=box.ROUNDED, border_style="cyan", header_style="bold", padding=(0, 1))
     t.add_column("№", justify="right", style="bold cyan")
     t.add_column("Жанр", min_width=32)
     t.add_column("Сила в мире")
     t.add_column("Просмотров на ролик", justify="right")
+    if week:
+        t.add_column("Сейчас", justify="right")
     t.add_column("Нашёл", justify="right")
-    for n, g in enumerate(GENRES, 1):
+    for n, g in enumerate(gs, 1):
         if g["key"] == "calm":
             t.add_section()
         k = max(1, round(10 * g["avg"] / top))
         c = "green" if k >= 8 else "yellow" if k >= 5 else "white"
-        t.add_row(str(n), g["name"], f"[{c}]{'█' * k}[/][bright_black]{'░' * (10 - k)}[/]", f"{g['avg']} тыс", str(sum(v["genre"] == g["name"] for v in a) or "·"))
+        t.add_row(str(n), g["name"], f"[{c}]{'█' * k}[/][bright_black]{'░' * (10 - k)}[/]", f"{g['avg']:.0f} тыс", *([f"{g['week']:.0f} тыс" if g["week"] else "·"] if week else []), str(sum(v["genre"] == g["name"] for v in a) or "·"))
     lang = "русский" if s["язык"] == "ru" else "любой"
     return Group(Text.from_markup(f"\n  [bold cyan]ПОИСК ВИДЕО[/] [dim]{VERSION}   YouTube → проверка → ссылки во втором окне[/]\n"), t,
-                 Text.from_markup("  [dim]В среднем у одного ролика жанра в мировом TikTok, замер 29.12.2026[/]"),
+                 Text.from_markup(f"  [dim]В среднем у одного ролика жанра в мировом TikTok, замер {datetime.fromtimestamp(r.get('at', BUILT)):%d.%m.%Y}" + (f". Сейчас: на новый ролик с {datetime.fromtimestamp(r['from']):%d.%m}" if week else "") + "[/]"),
                  Text.from_markup(f"  [dim]Язык: {lang} · от {num(s['мин_просмотров'])} просмотров · {s['мин_минут']}–{s['макс_минут']} мин" + (" · только свободная лицензия" if s["только_свободные"] else "") + "[/]\n"),
-                 Text.from_markup("  [green]1[/] или [green]1 3[/] искать жанры   [green]Enter[/] лучшие три   [green]т[/] своя тема   [green]а[/] искать самому каждые 6 часов\n  [green]с[/] все ссылки сразу     [green]н[/] настройки        [green]в[/] выход"))
+                 Text.from_markup("  [green]1[/] или [green]1 3[/] искать жанры   [green]Enter[/] лучшие три   [green]т[/] своя тема   [green]а[/] искать самому каждые 6 часов\n  [green]с[/] все ссылки сразу     [green]н[/] настройки   [green]о[/] обновить цифры   [green]в[/] выход"))
 
 
 def work(gs: list[dict]) -> int:
@@ -480,7 +539,7 @@ def setup():
         s = settings()
         con.clear()
         con.print(Panel.fit(f"[cyan]1[/] Язык: [bold]{'русский' if s['язык'] == 'ru' else 'любой'}[/]\n[cyan]2[/] Просмотров не меньше: [bold]{s['мин_просмотров']}[/]\n[cyan]3[/] Длина, минут: [bold]{s['мин_минут']}–{s['макс_минут']}[/]\n"
-                            f"[cyan]4[/] Только со свободной лицензией: [bold]{'да' if s['только_свободные'] else 'нет'}[/]", title="Настройки", border_style="cyan", padding=(1, 3)))
+                            f"[cyan]4[/] Только со свободной лицензией: [bold]{'да' if s['только_свободные'] else 'нет'}[/]\n[cyan]5[/] Обновлять цифры жанров раз в неделю: [bold]{'да' if s['обновлять_цифры'] else 'нет'}[/]", title="Настройки", border_style="cyan", padding=(1, 3)))
         c = con.input("\n  Номер, чтобы поменять. Enter: назад\n  > ").strip()
         if not c:
             return
@@ -496,6 +555,8 @@ def setup():
                 s["мин_минут"], s["макс_минут"] = a, b
             elif c == "4":
                 s["только_свободные"] = not s["только_свободные"]
+            elif c == "5":
+                s["обновлять_цифры"] = not s["обновлять_цифры"]
             write(SET, s)
         except ValueError:
             con.input("  Не понял число. Enter: ещё раз ")
@@ -504,7 +565,7 @@ def setup():
 def auto():
     try:
         while True:
-            if work(GENRES[:3]):
+            if work(genres()[:3]):
                 print("\a", end="")
             con.print(f"\n  Следующий поиск в {datetime.fromtimestamp(time.time() + AUTO_HOURS * 3600):%H:%M}. Окно можно свернуть. Остановить: Ctrl+C")
             time.sleep(AUTO_HOURS * 3600)
@@ -515,9 +576,11 @@ def auto():
 def main():
     title("Поиск видео")
     os.system("mode con cols=112 lines=38 >nul 2>nul")
+    fresh()
     while True:
+        gs = genres()                    # номера берём из того списка, который на экране: цифры могут обновиться, пока меню открыто
         con.clear()
-        con.print(home())
+        con.print(home(gs))
         c = con.input("\n  > ").strip().lower()
         try:
             if c in ("в", "d", "q", "0", "выход"):
@@ -530,13 +593,15 @@ def main():
                 topic()
             elif c in ("а", "a", "f"):
                 auto()
+            elif c in ("о", "o", "j"):
+                refresh()
             elif not c:
-                work(GENRES[:3])
+                work(gs[:3])
                 pause()
             else:
                 ns = [int(x) for x in re.findall(r"\d+", c)]
-                if ns and all(1 <= n <= len(GENRES) for n in ns):
-                    work([GENRES[n - 1] for n in dict.fromkeys(ns)])
+                if ns and all(1 <= n <= len(gs) for n in ns):
+                    work([gs[n - 1] for n in dict.fromkeys(ns)])
                     pause()
                 else:
                     con.input("  Не понял. Напиши номер жанра, например 1. Enter ")
@@ -549,7 +614,12 @@ if __name__ == "__main__":
         if hasattr(x, "reconfigure"):
             x.reconfigure(encoding="utf-8", errors="replace")
     try:
-        links() if sys.argv[1:] == ["links"] else main()
+        if sys.argv[1:] == ["rates"]:
+            sys.modules["main"] = sys.modules["__main__"]
+            import rates
+            rates.run()
+        else:
+            links() if sys.argv[1:] == ["links"] else main()
     except (KeyboardInterrupt, EOFError):
         pass
     finally:

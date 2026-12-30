@@ -8,14 +8,14 @@ def E(**k): return {**dict(id='x',title='Смешная история аним�
 def I(**k): return {**dict(id='x',title='Смешная история анимация',description='',tags=[],view_count=500000,like_count=20000,duration=400,width=1920,height=1080,age_limit=0,availability='public',categories=['Film & Animation'],language='ru',upload_date='20261201',license=None,heatmap=None),**k}
 @pytest.fixture(autouse=True)
 def box(tmp_path,monkeypatch):
-    for n in ('FOUND','MARKS','SET','TXT','ALIVE','SHOW'): monkeypatch.setattr(m,n,tmp_path/getattr(m,n).name)
+    for n in ('FOUND','MARKS','SET','TXT','ALIVE','SHOW','RATES'): monkeypatch.setattr(m,n,tmp_path/getattr(m,n).name)
 def test_genres():
     assert len({g['key'] for g in m.GENRES})==len(m.GENRES)
     assert [g['avg'] for g in m.GENRES[:-1]]==sorted((g['avg'] for g in m.GENRES[:-1]),reverse=True)
 def test_menu():
     """В меню все жанры с цифрами, без старых колонок."""
-    c=m.Console(record=True,width=112,file=open(os.devnull,'w',encoding='utf-8')); c.print(m.home()); x=c.export_text()
-    assert all(g['name'] in x and f"{g['avg']} тыс" in x for g in m.GENRES) and 'Репостов' not in x and m.GENRES[-1]['key']=='calm'
+    c=m.Console(record=True,width=112,file=open(os.devnull,'w',encoding='utf-8')); c.print(m.home(m.genres())); x=c.export_text()
+    assert all(g['name'] in x and f"{g['avg']:.0f} тыс" in x for g in m.GENRES) and 'Репостов' not in x and m.GENRES[-1]['key']=='calm'
 @pytest.mark.parametrize('k,t',[('food','Пробую уличную еду'),('games','ГТА 5 моды'),('diy','Реставрация ножа'),('blocks','Майнкрафт 100 дней')])
 def test_new_genres(k,t): assert m.judge(I(title=t),G[k],S,None)[0]=='' and m.judge(I(title='Прогноз погоды'),G[k],S,None)[0]=='не по теме'
 @pytest.mark.parametrize('k,why',[({},''),(dict(duration=50),'короткий'),(dict(duration=9000),'слишком длинный'),(dict(view_count=10),'мало просмотров'),(dict(view_count=None),'мало просмотров'),(dict(title='Funny animation story'),'не на русском'),(dict(title='Як я ходив до школи, їжа'),'не на русском'),(dict(title='Выиграл в казино анимация'),'тема опасна для TikTok'),(dict(title='Трейлер анимация история'),'не тот формат'),(dict(duration=None),'прямой эфир'),(dict(title='Украли камеру, анимация'),'')])
@@ -57,7 +57,7 @@ def test_nothing(monkeypatch):
 def test_window_text():
     """Настоящий вывод второго окна: ничего, кроме ссылок."""
     d=fill(3); m.write(m.SHOW,{'ids':['0','1','2'],'clear':False}); f=m.FOUND.parent
-    code=f"import sys,main as m\nfrom pathlib import Path\nfor n in ('FOUND','MARKS','ALIVE','SHOW'): setattr(m,n,Path({str(f)!r})/getattr(m,n).name)\nm.links()"
+    code=f"import sys,main as m\nfrom pathlib import Path\nfor n in ('FOUND','MARKS','ALIVE','SHOW','RATES'): setattr(m,n,Path({str(f)!r})/getattr(m,n).name)\nm.links()"
     p=subprocess.Popen([sys.executable,'-W','ignore','-c',code],stdout=subprocess.PIPE,text=True,cwd=Path(m.__file__).parent); time.sleep(3)
     m.write(m.SHOW,{'ids':['1'],'clear':False}); time.sleep(1.5); subprocess.run(['taskkill','/PID',m.ALIVE.read_text(),'/F'],capture_output=True)
     u='https://youtu.be/'; assert p.communicate()[0].replace('\x1b[?25l','').split('\n')==[u+'0',u+'1',u+'2','',u+'1','']
